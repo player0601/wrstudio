@@ -1,0 +1,17 @@
+WRAMX / WR Studio include third-party software:
+
+  Pawn 4.1 (compiler and abstract machine) -- Copyright (c) CompuPhase
+    Apache License 2.0: Pawn-LICENSE.txt, Pawn-NOTICE.txt
+    Modified for WRAMX:
+      compiler: double-quoted strings and {...} initialisers are unpacked by
+                default, tag "any" matches every tag, nested array
+                initialisers, line info (-d2) on by default, output .wrx,
+                warning 235 off, banner text, sources opened in binary
+                mode (correct re-reading of LF files on Windows), debug block
+                size counted correctly for array symbols (upstream bug)
+      amx.c:    run-time errors record the instruction and frame pointers
+                so the host can report the source line
+
+  Scintilla 5.5.2 and Lexilla 5.5.4 -- Copyright 1998-2021 Neil Hodgson
+    Historical Permission Notice and Disclaimer: Scintilla-License.txt,
+    Lexilla-License.txt

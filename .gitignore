@@ -1,0 +1,13 @@
+# builds
+build/
+build_1.2/
+*.o
+*.dll
+*.exe
+# unpacked by you, see README.md
+modding/studio/third_party/
+# never upload game files
+*.lg
+*.tpl
+*.pct
+*.wrs
