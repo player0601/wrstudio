@@ -25,6 +25,8 @@ To uninstall, delete `dinput.dll`.
 2. **File > New from template**, pick one.
 3. Press **F8**. A running game loads it straight away.
 
+To share it, press **F9**: WR Studio makes a standalone mod that players just copy into their game (Will Rock 1.2).
+
 The guide: [SCRIPTING.md](modding/wramx/SCRIPTING.md). Native C mods: [SDK.md](modding/docs/SDK.md).
 
 ## What plugins can do

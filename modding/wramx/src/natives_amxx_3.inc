@@ -56,7 +56,7 @@ NATIVE(nvault_open)
     wramx_sandbox("data/vault/" + name + ".vault", path);
     int h = -1;
     for (size_t i = 0; i < g_vaults.size(); ++i)
-        if (g_vaults[i] && !_stricmp(g_vaults[i]->name.c_str(), name.c_str())) h = (int)i;
+        if (g_vaults[i] && !_stricmp(g_vaults[i]->path.c_str(), path.c_str())) h = (int)i;
     if (h < 0) {
         Vault *v = new Vault;
         v->name = name;

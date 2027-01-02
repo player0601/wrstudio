@@ -23,14 +23,14 @@
 #include <cstdarg>
 
 #define APP_NAME "WR Studio"
-#define APP_VERSION "1.3"
+#define APP_VERSION "1.4"
 
 enum {
     IDM_NEW = 100, IDM_OPEN, IDM_SAVE, IDM_SAVEAS, IDM_SAVEALL, IDM_CLOSE, IDM_EXIT,
     IDM_UNDO, IDM_REDO, IDM_CUT, IDM_COPY, IDM_PASTE, IDM_SELALL, IDM_FIND, IDM_FINDNEXT,
     IDM_REPLACE, IDM_GOTO, IDM_COMMENT, IDM_COMPILE, IDM_INSTALL, IDM_PLUGINSINI, IDM_CFG,
     IDM_GAMEDIR, IDM_OPENGAMEDIR, IDM_DARK, IDM_FONTUP, IDM_FONTDOWN, IDM_REFERENCE, IDM_ABOUT,
-    IDM_DOCS, IDM_COMPLETE, IDM_DEBUGGER, IDM_SOURCE, IDM_START, IDM_STARTLEVEL, IDM_RESTORE, IDM_TEMPLATE0 = 400, IDM_RECENT0 = 500,
+    IDM_DOCS, IDM_COMPLETE, IDM_DEBUGGER, IDM_SOURCE, IDM_START, IDM_STARTLEVEL, IDM_RESTORE, IDM_STANDALONE, IDM_TEMPLATE0 = 400, IDM_RECENT0 = 500,
     IDC_TABS = 1000, IDC_EDITOR, IDC_SEARCH, IDC_LIST, IDC_DOC, IDC_OUTPUT, IDC_STATUS, IDC_FUNCS = 990,
 };
 
@@ -832,6 +832,7 @@ static void go_to_line()
 #include "debugger.h"
 #include "srcview.h"
 #include "extras.h"
+#include "standalone.h"
 
 static HMENU build_menu()
 {
@@ -869,6 +870,8 @@ static HMENU build_menu()
     AppendMenuA(build, MF_STRING, IDM_COMPILE, "&Compile\tF7");
     AppendMenuA(build, MF_STRING, IDM_INSTALL, "Compile && &install to the game\tF8");
     AppendMenuA(build, MF_SEPARATOR, 0, nullptr);
+    AppendMenuA(build, MF_STRING, IDM_STANDALONE, "&Make a standalone mod...\tF9");
+    AppendMenuA(build, MF_SEPARATOR, 0, nullptr);
     AppendMenuA(build, MF_STRING, IDM_START, "&Start the game\tF5");
     AppendMenuA(build, MF_STRING, IDM_STARTLEVEL, "Start in a &level...\tShift+F5");
     AppendMenuA(build, MF_SEPARATOR, 0, nullptr);
@@ -904,7 +907,7 @@ static HACCEL build_accels()
         {FCONTROL | FVIRTKEY, 'G', IDM_GOTO}, {FCONTROL | FVIRTKEY, VK_OEM_2, IDM_COMMENT},
         {FVIRTKEY, VK_F11, IDM_DEBUGGER}, {FVIRTKEY, VK_F10, IDM_SOURCE},
         {FVIRTKEY, VK_F5, IDM_START}, {FSHIFT | FVIRTKEY, VK_F5, IDM_STARTLEVEL},
-        {FVIRTKEY, VK_F7, IDM_COMPILE}, {FVIRTKEY, VK_F8, IDM_INSTALL}, {FVIRTKEY, VK_F1, IDM_REFERENCE},
+        {FVIRTKEY, VK_F7, IDM_COMPILE}, {FVIRTKEY, VK_F8, IDM_INSTALL}, {FVIRTKEY, VK_F9, IDM_STANDALONE}, {FVIRTKEY, VK_F1, IDM_REFERENCE},
         {FCONTROL | FVIRTKEY, VK_SPACE, IDM_COMPLETE},
         {FCONTROL | FVIRTKEY, VK_OEM_PLUS, IDM_FONTUP}, {FCONTROL | FVIRTKEY, VK_OEM_MINUS, IDM_FONTDOWN},
     };
@@ -1138,6 +1141,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         case IDM_GAMEDIR: choose_game_dir(); break;
         case IDM_DEBUGGER: dbg::open(); break;
         case IDM_SOURCE: srcv::open(); break;
+        case IDM_STANDALONE: sa::open(); break;
         case IDM_START: start_game(""); break;
         case IDM_STARTLEVEL: pick_level(); break;
         case IDM_RESTORE: restore_backup(); break;
@@ -1194,6 +1198,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show)
     settings_load();
     recent_load();
     locate_tools();
+    if (__argc > 1 && !strcmp(__argv[1], "--standalone")) return sa::command(std::vector<std::string>(__argv + 2, __argv + __argc));
     load_reference();
 
     WNDCLASSEXA wc = { sizeof wc };
@@ -1261,6 +1266,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show)
     while (GetMessageA(&msg, nullptr, 0, 0)) {
         if (g_findDlg && IsDialogMessageA(g_findDlg, &msg)) continue;
         if (srcv::key(&msg)) continue;
+        if (sa::g_win && IsWindowVisible(sa::g_win) && IsDialogMessageA(sa::g_win, &msg)) continue;
         if (g_pick && IsWindowVisible(g_pick) && IsDialogMessageA(g_pick, &msg)) continue;
         if (TranslateAcceleratorA(g_main, acc, &msg)) continue;
         TranslateMessage(&msg);

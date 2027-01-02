@@ -26,13 +26,13 @@ static bool sandbox(const std::string &in, std::string &out)
         if (e == std::string::npos) break;
         pos = e + 1;
     }
-    out = g_root + "\\" + p;
+    out = file_root() + "\\" + p;
     return true;
 }
 
 static void make_dirs(const std::string &file)
 {
-    for (size_t i = g_root.size() + 1; i < file.size(); ++i)
+    for (size_t i = 3; i < file.size(); ++i)
         if (file[i] == '\\') CreateDirectoryA(file.substr(0, i).c_str(), nullptr);
 }
 

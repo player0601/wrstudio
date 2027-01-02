@@ -32,10 +32,22 @@ static void load_names()
 {
     std::string path = g_root + "\\configs\\game_1.2.txt";
     FILE *f = fopen(path.c_str(), "rb");
-    if (!f) { SAY("%s is missing: wr_func, wr_field and wr_global know no names", path.c_str()); return; }
+    if (!f && g_packNames.empty()) { SAY("%s is missing: wr_func, wr_field and wr_global know no names", path.c_str()); return; }
     char line[512];
     int bad = 0, seen = 0;
-    while (fgets(line, sizeof line, f)) {
+    size_t at = 0;
+    auto next = [&]() {
+        if (f) return fgets(line, sizeof line, f) != nullptr;
+        if (at >= g_packNames.size()) return false;
+        size_t e = g_packNames.find('\n', at);
+        if (e == std::string::npos) e = g_packNames.size();
+        const size_t n = e - at < sizeof line - 1 ? e - at : sizeof line - 1;
+        memcpy(line, g_packNames.data() + at, n);
+        line[n] = 0;
+        at = e + 1;
+        return true;
+    };
+    while (next()) {
         std::vector<std::string> c(1);
         for (char *p = line; *p && *p != '\n' && *p != '\r'; ++p) if (*p == '\t') c.emplace_back(); else c.back() += *p;
         if (c[0] == "F" && c.size() >= 10) {
@@ -49,7 +61,7 @@ static void load_names()
         else if (c[0] == "B" && c.size() >= 3) g_base[c[1]] = c[2];
         else if (c[0] == "G" && c.size() >= 4) g_global[c[1]] = { (int)strtoul(c[2].c_str(), nullptr, 16), c[3] };
     }
-    fclose(f);
+    if (f) fclose(f);
     if (bad > 20) {           
         SAY("the game's names are for Will Rock 1.2, this is another build: they are off");
         g_func.clear(); g_field.clear(); g_base.clear(); g_global.clear();

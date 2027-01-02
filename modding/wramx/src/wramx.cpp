@@ -6,6 +6,7 @@
 #include <algorithm>
 #include "wramx.h"
 #include "wr_addr.h"
+#include "pack.h"
 
 extern "C" {
 #include "amxaux.h"
@@ -19,6 +20,9 @@ int AMXAPI amx_FloatCleanup(AMX *amx);
 const WRML_API *g_api;
 std::vector<Plugin *> g_plugins;
 std::string g_root;
+std::string g_packNames;
+static bool g_full;
+static Plugin *g_current;
 int g_timeToken;
 bool  g_damageActive;
 float g_damageValue;
@@ -40,6 +44,8 @@ static const char *FORWARD_NAMES[FWD_COUNT] = {
 };
 
 static const long USERTAG = 0x57524D58;
+
+const std::string &file_root() { return g_current && !g_current->root.empty() ? g_current->root : g_root; }
 
 Plugin *plugin_of(AMX *amx)
 {
@@ -141,7 +147,10 @@ int call_public(Plugin *p, int index, const std::vector<Arg> &args, cell *ret)
         }
     }
     cell r = 0;
+    Plugin *caller = g_current;
+    g_current = p;
     int err = amx_Exec(&p->amx, &r, index);
+    g_current = caller;
     if (firstHeap) amx_Release(&p->amx, firstHeap);
     if (err != AMX_ERR_NONE) {
         char name[64] = "?";
@@ -207,7 +216,121 @@ static void list_unresolved(Plugin *p)
     }
 }
 
-static Plugin *load_plugin(const std::string &file, bool debug, bool defer)
+extern "C" WRML_EXPORT const char wramxRuntime[] = WRRUNTIME_MARK WRAMX_RUNTIME;
+
+struct Pack { std::string name, root, settings; std::vector<PackEntry> plugins; };
+static std::vector<Pack> g_packs;
+
+static std::string read_all(const std::string &path)
+{
+    std::string s;
+    HANDLE h = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return s;
+    DWORD n = GetFileSize(h, nullptr), got = 0;
+    if (n != INVALID_FILE_SIZE) {
+        s.resize(n);
+        if (n && (!ReadFile(h, &s[0], n, &got, nullptr) || got != n)) s.clear();
+    }
+    CloseHandle(h);
+    return s;
+}
+
+static void add_pack(const std::string &dll, const std::vector<PackEntry> &list)
+{
+    Pack k;
+    const size_t a = dll.find_last_of('\\') + 1;
+    k.name = dll.substr(a, dll.find_last_of('.') - a);
+    k.root = dll.substr(0, a) + k.name;
+    for (auto &e : list) {
+        if (e.name.compare(0, 7, "plugin/") == 0) k.plugins.push_back({ e.name.substr(7), e.data });
+        else if (e.name == "settings.cfg") k.settings = e.data;
+        else if (e.name == "game.txt" && g_packNames.empty()) g_packNames = e.data;
+    }
+    g_packs.push_back(k);
+}
+
+static bool find_packs()
+{
+    HMODULE me = nullptr;
+    char path[MAX_PATH];
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)wramxRuntime, &me);
+    GetModuleFileNameA(me, path, MAX_PATH);
+    const std::string self = path, dir = self.substr(0, self.find_last_of('\\') + 1);
+    std::vector<std::string> names;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((dir + "*.dll").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do names.push_back(fd.cFileName); while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    std::sort(names.begin(), names.end(), [](const std::string &a, const std::string &b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+    std::string best;
+    int bestVersion = 0;
+    bool bestPlain = false;
+    for (auto &n : names) {
+        const std::string data = read_all(dir + n);
+        const int v = pack_runtime(data);
+        if (!v) continue;
+        std::vector<PackEntry> list;
+        const bool packed = pack_read(data, list);
+        if (packed) add_pack(dir + n, list);
+        else if (!data.compare(data.size() - 8, 8, WRPACK_MAGIC)) g_api->ConPrint("[WRAMX] %s is damaged, install it again", n.c_str());
+        else g_full = true;
+        if (v > bestVersion || (v == bestVersion && !packed && !bestPlain)) { best = dir + n; bestVersion = v; bestPlain = !packed; }
+    }
+    return best.empty() || !_stricmp(best.c_str(), self.c_str());
+}
+
+static int load_program(AMX *amx, void **mem, const std::string &data)
+{
+    AMX_HEADER h;
+    if (data.size() < sizeof h) return AMX_ERR_FORMAT;
+    memcpy(&h, data.data(), sizeof h);
+    if (h.magic != AMX_MAGIC || h.size < (int)sizeof h || (size_t)h.size > data.size() || h.stp < h.size) return AMX_ERR_FORMAT;
+    *mem = calloc(1, (size_t)h.stp);
+    if (!*mem) return AMX_ERR_MEMORY;
+    memcpy(*mem, data.data(), (size_t)h.size);
+    memset(amx, 0, sizeof *amx);
+    return amx_Init(amx, *mem);
+}
+
+static void apply_settings(const std::string &text)
+{
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t e = text.find('\n', at);
+        if (e == std::string::npos) e = text.size();
+        char name[64], value[128];
+        if (sscanf(text.substr(at, e - at).c_str(), " %63[A-Za-z0-9_] \"%127[^\"]\"", name, value) == 2)
+            if (int c = g_api->CvarFind(name)) g_api->CvarSet(c, value);
+        at = e + 1;
+    }
+}
+
+static WNDPROC g_below;
+static HWND g_quietWnd;
+static LRESULT CALLBACK quiet_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    const bool was = g_api->ConsoleIsOpen();
+    LRESULT r = CallWindowProcA(g_below, h, m, w, l);
+    if (!was && g_api->ConsoleIsOpen()) CallWindowProcA(g_below, h, WM_KEYDOWN, VK_ESCAPE, 1);
+    return r;
+}
+static void quiet_console()
+{
+    if (g_full) return;
+    HWND h = *(HWND *)(uintptr_t)G_HWND;
+    if (!h || h == g_quietWnd) return;
+    LONG now = GetWindowLongA(h, GWL_WNDPROC);
+    HMODULE m = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)(LONG_PTR)now, &m);
+    if (!m || m != GetModuleHandleA("dinput.dll")) return;
+    g_quietWnd = h;
+    g_below = (WNDPROC)(LONG_PTR)now;
+    SetWindowLongA(h, GWL_WNDPROC, (LONG)(LONG_PTR)quiet_proc);
+}
+
+static Plugin *load_plugin(const std::string &file, bool debug, bool defer, const Pack *pack = nullptr, const std::string *data = nullptr)
 {
     Plugin *p = new Plugin;
     p->file = file;
@@ -215,15 +338,22 @@ static Plugin *load_plugin(const std::string &file, bool debug, bool defer)
     p->debug = debug;
     p->name = file;
     for (int &f : p->fwd) f = -1;
-    p->mtime = file_mtime(p->path);
-
-    size_t size = aux_ProgramSize(p->path.c_str());
-    if (!size) { p->error = "file not found or not a Pawn program"; return p; }
-    p->mem = calloc(1, size);
-    int err = aux_LoadProgram(&p->amx, p->path.c_str(), p->mem);
+    int err;
+    if (pack) {
+        p->pack = pack->name;
+        p->root = pack->root;
+        p->path.clear();
+        err = load_program(&p->amx, &p->mem, *data);
+    } else {
+        p->mtime = file_mtime(p->path);
+        size_t size = aux_ProgramSize(p->path.c_str());
+        if (!size) { p->error = "file not found or not a Pawn program"; return p; }
+        p->mem = calloc(1, size);
+        err = aux_LoadProgram(&p->amx, p->path.c_str(), p->mem);
+    }
     if (err != AMX_ERR_NONE) { p->error = std::string("load failed: ") + aux_StrError(err); return p; }
 
-    if (FILE *fp = fopen(p->path.c_str(), "rb")) {
+    if (FILE *fp = pack ? nullptr : fopen(p->path.c_str(), "rb")) {
 
         AMX_HEADER h{};
         int32_t dsize = 0;
@@ -414,12 +544,27 @@ static void update_config_file()
 
 static void load_all()
 {
-    g_iniMtime = file_mtime(g_iniPath);
-    for (const Entry &e : read_plugin_list()) g_plugins.push_back(load_plugin(e.file, e.debug, true));
+    if (g_full) {
+        g_iniMtime = file_mtime(g_iniPath);
+        for (const Entry &e : read_plugin_list()) g_plugins.push_back(load_plugin(e.file, e.debug, true));
+    }
+    for (const Pack &k : g_packs)
+        for (const PackEntry &e : k.plugins) {
+            bool twice = false;
+            for (Plugin *p : g_plugins) twice |= !_stricmp(p->file.c_str(), e.name.c_str());
+            if (twice) { g_api->ConPrint("[WRAMX] %s of %s.dll is already running: not loaded twice", e.name.c_str(), k.name.c_str()); continue; }
+            g_plugins.push_back(load_plugin(e.name, false, true, &k, &e.data));
+        }
     natives_phase(g_plugins);
     for (Plugin *p : g_plugins) init_plugin(p);
-    exec_config();
-    update_config_file();
+    for (const Pack &k : g_packs) {
+        apply_settings(k.settings);
+        apply_settings(read_all(k.root + ".cfg"));
+    }
+    if (g_full) {
+        exec_config();
+        update_config_file();
+    }
     for (Plugin *p : g_plugins)
         if (p->running && p->fwd[FWD_PLUGIN_CFG] >= 0) call_public(p, p->fwd[FWD_PLUGIN_CFG], {});
     int ok = 0;
@@ -443,6 +588,7 @@ static void reload_plugin(Plugin *old)
     auto it = std::find(g_plugins.begin(), g_plugins.end(), old);
     if (it == g_plugins.end()) return;
     std::string file = old->file;
+    if (!old->pack.empty()) { g_api->ConPrint("%s is part of %s.dll", file.c_str(), old->pack.c_str()); return; }
     bool debug = old->debug;
     auto data = old->data;
     free_plugin(old);
@@ -460,7 +606,7 @@ static void sync_with_ini()
     auto list = read_plugin_list();
 
     for (size_t i = 0; i < g_plugins.size();) {
-        bool keep = false;
+        bool keep = !g_plugins[i]->pack.empty();
         for (auto &e : list) if (!_stricmp(e.file.c_str(), g_plugins[i]->file.c_str())) keep = true;
         if (keep) { ++i; continue; }
         g_api->ConPrint("[WRAMX] unloaded %s", g_plugins[i]->file.c_str());
@@ -484,7 +630,7 @@ static int   g_hotReload = 1;
 
 static void watch_files(float dt)
 {
-    if (!g_hotReload) return;
+    if (!g_hotReload || !g_full) return;
     g_watchT += dt;
     if (g_watchT < 0.5f) return;
     g_watchT = 0;
@@ -564,6 +710,7 @@ static float g_lastPlayerDt = -1.0f;
 static int ev_frame_pre(int ev, void *args, void *u)
 {
     WRML_FrameArgs *a = (WRML_FrameArgs *)args;
+    quiet_console();
 
     g_frameTime[0] = g_lastPlayerDt >= 0.0f ? g_lastPlayerDt : a->worldDt;
     g_frameTime[1] = a->worldDt;
@@ -744,6 +891,7 @@ static int ev_sound(int ev, void *args, void *u)
 
 static int ev_render(int ev, void *args, void *u)
 {
+    quiet_console();
     g_drawActive = 1;
     if (any_plugin_has(FWD_HUD_DRAW)) forward_all(FWD_HUD_DRAW, {});
     hud_draw();
@@ -803,22 +951,30 @@ extern "C" WRML_EXPORT int __cdecl wrmlModInit(const WRML_API *api, WRML_MODINFO
     snprintf(info->author, sizeof info->author, "WRML");
 
     g_root = std::string(api->gameDir) + "\\wramx";
-    CreateDirectoryA(g_root.c_str(), nullptr);
-    CreateDirectoryA((g_root + "\\configs").c_str(), nullptr);
-    CreateDirectoryA((g_root + "\\plugins").c_str(), nullptr);
-    CreateDirectoryA((g_root + "\\data").c_str(), nullptr);
+    if (!find_packs()) {
+        snprintf(info->name, sizeof info->name, "WRAMX (run by another dll)");
+        return 1;
+    }
+    if (g_full) {
+        CreateDirectoryA(g_root.c_str(), nullptr);
+        CreateDirectoryA((g_root + "\\configs").c_str(), nullptr);
+        CreateDirectoryA((g_root + "\\plugins").c_str(), nullptr);
+        CreateDirectoryA((g_root + "\\data").c_str(), nullptr);
+    }
     g_iniPath = g_root + "\\configs\\plugins.ini";
     g_cfgPath = g_root + "\\configs\\wramx.cfg";
     g_timeToken = api->NewTimeToken();
     g_hotReload = api->IniInt("..\\wramx\\configs\\core.ini", "wramx", "hot_reload", 1);
     atexit(amxx_flush);
 
+    if (g_full) {
     api->RegisterCommand("wr_plugins", c_plugins, nullptr, "list WRAMX plugins");
     api->RegisterCommand("wr_reload", c_reload, nullptr, "wr_reload [plugin] - reload one or all plugins");
     api->RegisterCommand("wr_load", c_load, nullptr, "wr_load <file.wrx>");
     api->RegisterCommand("wr_unload", c_unload, nullptr, "wr_unload <plugin>");
     api->RegisterCommand("wr_version", c_version, nullptr, "WRAMX version");
     api->RegisterCommand("wr_cvars_save", c_cvars_save, nullptr, "write plugin cvars to wramx.cfg");
+    }
 
     api->Subscribe(WRML_EV_PLAYER_FRAME_PRE, ev_frame_pre, nullptr);
     api->Subscribe(WRML_EV_PLAYER_FRAME_POST, ev_frame_post, nullptr);

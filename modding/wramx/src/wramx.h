@@ -9,7 +9,8 @@ extern "C" {
 }
 #include "wrml.h"
 
-#define WRAMX_VERSION "1.0"
+#define WRAMX_VERSION "1.4"
+#define WRAMX_RUNTIME "0104"
 
 enum Forward {
     FWD_PLUGIN_INIT, FWD_PLUGIN_CFG, FWD_PLUGIN_END,
@@ -41,6 +42,8 @@ struct Plugin {
     void       *dbg = nullptr;
     bool        mp = false;
     uint64_t    mtime = 0;
+    std::string pack;
+    std::string root;
     std::string error;
     int         fwd[FWD_COUNT];
     std::vector<std::pair<std::string, std::string>> data;
@@ -49,6 +52,8 @@ struct Plugin {
 extern const WRML_API *g_api;
 extern std::vector<Plugin *> g_plugins;
 extern std::string g_root;
+extern std::string g_packNames;
+const std::string &file_root();
 extern int g_timeToken;
 
 Plugin *plugin_of(AMX *amx);

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4 (2 January 2027)
+
+### WR Studio
+
+- Make a standalone mod (F9): your plugins and their sounds, textures and models become one mod that players just copy
+  into their game. They need no `wramx` folder and get no console. The guide is in `SCRIPTING.md`, part 3
+
+### For plugins, on Will Rock 1.2
+
+- Standalone mods work together, also beside a normal install. A plugin that already runs is not loaded twice
+- A standalone mod keeps its saved files in a folder of its own
+
+### Game source window
+
+- Two files of the rebuilt 1.2 source are corrected: particle colours and the default menu font
+
+The February 2003 and 1.0 files are the same as before.
+
 ## 1.3 (31 December 2026)
 
 The main files are now for Will Rock 1.2. The February 2003 and 1.0 files are the same as before.

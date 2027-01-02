@@ -105,6 +105,7 @@ console with **`** and type `heal 50`.
 | Ctrl+N / O / S / W | New / Open / Save / Close tab |
 | F5 | Start the game |
 | Shift+F5 | Start the game in a level you choose |
+| F9 | Make a standalone mod (see below) |
 | F10 | The game's own C++ source (Will Rock 1.2); there: F12 definition, Ctrl+F all files, F9 put a hook for the function into your plugin |
 | F11 | Level Debugger: the running game, live |
 
@@ -138,6 +139,38 @@ console with **`** and type `heal 50`.
   * double-click a domain or an entity in the tree to teleport there; type
     any console command at the bottom (it reaches the game through
     `<game>\wrml_cmd.txt`); **In-game overlay** toggles the F10 overlay.
+
+### A standalone mod
+
+**Build → Make a standalone mod (F9)** turns plugins into a mod that players
+just copy into their game: no `wramx` folder, no console, no `plugins.ini`.
+
+1. Open your `.sma` and press F9.
+2. Give it a name and pick the plugins that belong to it.
+3. Check the files on the right. The sounds, music, textures and models your
+   plugins name are already picked; click a file to add it or leave it out.
+4. **Extra folder** (optional): a folder laid out like the game's, with `bin`,
+   `database`, `scenes`, `textures`... Everything in it goes with the mod.
+5. **Make it**. The mod is in `wramx\standalone\<name>`, with a zip beside it:
+
+```
+bin/dinput.dll              the mod loader
+bin/mods/<name>.dll         your plugins, compiled, in one file
+bin/mods/sounds, override   the mod's files
+<name>_readme.txt           how to install, remove and change settings
+```
+
+* Settings: the lines of your `wramx.cfg` that belong to the plugins are built
+  in. A player can change them in a text file `bin/mods/<name>.cfg`.
+* File functions (`write_file`, nvault, json...) use `bin/mods/<name>/` instead
+  of `wramx/`.
+* Players have no console, so give your commands a key with `wr_bind_default`.
+* Several standalone mods work together, also beside a normal WRAMX. A plugin
+  that is already running is not loaded a second time.
+* Test it in a copy of the game that has no `wramx` folder.
+* Your `.sma` is not in the dll, but the compiled code can be taken apart like
+  any program. Do not put secrets in it.
+* Only ship sounds and models you may share.
 
 ### wrxcc (command line)
 
